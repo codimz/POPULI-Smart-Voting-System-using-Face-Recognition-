@@ -1,0 +1,21 @@
+# Python virtualenv & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Tests & local tooling
+tests/
+scripts/
+
+# Local env & secrets
+.env
+.env.*
+
+# Misc
+*.log
+.git
+.gitignore

@@ -7,3 +7,8 @@ Dockerfile
 npm-debug.log*
 .env*
 README.md
+
+# not needed to build the frontend image
+backend
+database
+docs
