@@ -1,19 +1,45 @@
-=======
-# POPULI Smart Voting System using Face Recognition
+# POPULI — Smart Voting System using Face Recognition
 
-POPULI is a campus e-voting system designed to support secure and auditable elections using face recognition and biometric verification.
+POPULI is a campus e-voting system built to run secure, auditable elections with
+face-recognition and biometric verification.
 
 ## Tech Stack
 
-* **Frontend:** Next.js 16, React 19, TypeScript
-* **Database:** PostgreSQL 18
-* **Containerization:** Docker & Docker Compose
-* **Authentication / Verification:** Face recognition and biometric verification
-* **Database Migration:** SQL migration files
+| Layer | Technology |
+| --- | --- |
+| Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS 4 |
+| Backend API | Python 3.12, FastAPI, SQLAlchemy (async), Alembic |
+| Database | PostgreSQL 18 |
+| Cache / temporary tokens | Redis 7 |
+| Auth & verification | JWT, Argon2, face recognition & liveness check |
+| Containerization | Docker & Docker Compose |
+
+## Project Structure
+
+```text
+.
+├── src/                     # Next.js frontend
+│   ├── app/                 # App Router pages (landing, login, voter/verify)
+│   └── components/          # Shared UI components
+├── backend/                 # FastAPI service
+│   ├── app/                 # api/, core/, models/, schemas/, services/
+│   ├── alembic/             # Async Alembic environment
+│   ├── tests/               # Pytest suite
+│   ├── scripts/             # Smoke / DB check helpers
+│   ├── seed.py              # Seed data
+│   └── requirements.txt
+├── database/
+│   └── migrations/          # SQL migrations run by Docker Compose
+├── docs/
+│   ├── prd.md               # Product Requirements Document
+│   ├── api-contract.md      # API contract (frontend ↔ backend ↔ AI service)
+│   └── LOG_PENGERJAAN.md    # Development log
+├── Dockerfile               # Frontend image
+├── docker-compose.yml       # Full local stack
+└── README.md
+```
 
 ## Prerequisites
-
-Make sure the following are installed:
 
 * Git
 * Docker Desktop
@@ -26,21 +52,22 @@ docker --version
 docker compose version
 ```
 
-## Getting Started
+## Getting Started (Docker)
 
-Clone the repository:
+Clone the repository and enter the project directory:
 
 ```cmd
 git clone https://github.com/codimz/POPULI-Smart-Voting-System-using-Face-Recognition-.git
-```
-
-Enter the project directory:
-
-```cmd
 cd POPULI-Smart-Voting-System-using-Face-Recognition-
 ```
 
-Start the development environment:
+Create the backend environment file:
+
+```cmd
+copy backend\.env.example backend\.env
+```
+
+Start the full stack:
 
 ```cmd
 docker compose up --build
@@ -48,26 +75,47 @@ docker compose up --build
 
 After the containers are ready, open:
 
-```text
-http://localhost:3000
-```
+* Frontend — http://localhost:3000
+* Backend API — http://localhost:8000
+* API docs (Swagger) — http://localhost:8000/docs
 
-The first build may take some time because Docker needs to install dependencies and build the Next.js application.
+The first build may take some time because Docker needs to install dependencies
+and build the Next.js application.
 
 ## Services
 
-The current Docker environment contains:
-
-| Service    | Container         |   Port | Purpose              |
-| ---------- | ----------------- | -----: | -------------------- |
-| Frontend   | `populi-frontend` | `3000` | Next.js application  |
+| Service | Container | Port | Purpose |
+| --- | --- | ---: | --- |
+| Frontend | `populi-frontend` | `3000` | Next.js application |
+| Backend | `populi-backend` | `8000` | FastAPI application |
 | PostgreSQL | `populi-postgres` | `5432` | Application database |
+| Redis | `populi-redis` | `6379` | Cache & temporary tokens |
 
-The backend API and face-recognition service are not containerized yet and will be added in later development stages.
+## Running Locally Without Docker
+
+Frontend:
+
+```cmd
+npm install
+npm run dev
+```
+
+Backend (from `backend/`, with PostgreSQL and Redis already running):
+
+```cmd
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+Run the backend tests:
+
+```cmd
+pytest
+```
 
 ## PostgreSQL Development Connection
-
-The PostgreSQL container can be accessed using:
 
 ```text
 Host:     localhost
@@ -77,9 +125,10 @@ Username: populi
 Password: populi_dev_password
 ```
 
-These credentials are for the local development environment only and must not be used as production credentials.
+These credentials are for the local development environment only and must not be
+used as production credentials.
 
-For example, PostgreSQL can be accessed from inside the container with:
+Access PostgreSQL from inside the container:
 
 ```cmd
 docker exec -it populi-postgres psql -U populi -d voting_system
@@ -87,109 +136,39 @@ docker exec -it populi-postgres psql -U populi -d voting_system
 
 ## Database Migration
 
-The initial database schema is located at:
+The schema lives in `database/migrations/` and is applied automatically the first
+time the PostgreSQL volume is created:
 
-```text
-database/migrations/001_initial_schema.sql
-```
+* `001_initial_schema.sql`
+* `002_model_alignment.sql`
+* `003_role_and_receipt.sql`
 
-Docker Compose automatically executes this migration when the PostgreSQL database is initialized for the first time.
-
-The migration creates the Sprint 1 tables:
-
-* `student_dpt`
-* `voting_status`
-* `candidates`
-* `ballot_box`
-* `audit_logs`
-
-Important: PostgreSQL initialization scripts only run when the database volume is created for the first time. If the PostgreSQL volume already exists, modifying the migration file will not automatically rerun the migration.
+> **Important:** initialization scripts only run when the database volume is
+> created for the first time. If the volume already exists, changing a migration
+> will not re-run it. Use `docker compose down -v` to recreate the database (this
+> deletes local data).
 
 ## Common Docker Commands
 
-Check running containers:
-
 ```cmd
-docker compose ps
+docker compose ps                 # list running containers
+docker compose logs -f backend    # follow backend logs
+docker compose logs -f frontend   # follow frontend logs
+docker compose down               # stop the environment
+docker compose down -v            # stop and remove the database volume
 ```
 
-View frontend logs:
+## Configuration
 
-```cmd
-docker compose logs frontend
-```
+Frontend uses `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`).
 
-View PostgreSQL logs:
+Backend configuration is read from `backend/.env`; see
+`backend/.env.example` for every available variable (database, Redis, JWT,
+rate limits, biometric thresholds, voting tokens).
 
-```cmd
-docker compose logs postgres
-```
+## Documentation
 
-Stop the environment:
-
-```cmd
-docker compose down
-```
-
-Stop the environment and remove the database volume:
-
-```cmd
-docker compose down -v
-```
-
-Then recreate the environment:
-
-```cmd
-docker compose up --build
-```
-
-> **Warning:** `docker compose down -v` permanently removes the PostgreSQL Docker volume and therefore deletes the local development database data.
-
-## Frontend API Configuration
-
-The frontend currently uses:
-
-```text
-NEXT_PUBLIC_API_URL=http://localhost:8000
-```
-
-This is currently a placeholder for the backend API.
-
-The backend service has not yet been implemented or containerized. The API URL and Docker networking configuration will be updated when the backend is introduced.
-
-## Project Structure
-
-```text
-POPULI-Smart-Voting-System-using-Face-Recognition-
-│
-├── src/
-│   ├── app/
-│   ├── components/
-│   └── lib/
-│       └── api/
-│
-├── database/
-│   └── migrations/
-│       └── 001_initial_schema.sql
-│
-├── Dockerfile
-├── docker-compose.yml
-├── .dockerignore
-├── next.config.ts
-├── package.json
-└── README.md
-```
-
-## Development Notes
-
-The current Sprint 1 environment establishes the reproducible development foundation for the team:
-
-* Next.js production build
-* PostgreSQL database
-* Automatic initial database migration
-* Dockerized local environment
-* Database constraints and relationships
-* Frontend container
-
-API contracts, backend services, and face-recognition integration will be developed in subsequent sprints.
->>>>>>> 5e47b2ef255a20baed45437faba9cec7e9122b8a
+* [`docs/prd.md`](docs/prd.md) — product requirements
+* [`docs/api-contract.md`](docs/api-contract.md) — API contract
+* [`docs/LOG_PENGERJAAN.md`](docs/LOG_PENGERJAAN.md) — development log
+* [`AGENTS.md`](AGENTS.md) — agent / contributor conventions

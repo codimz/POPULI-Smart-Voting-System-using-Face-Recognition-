@@ -16,9 +16,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends libpq5 && rm -r
 COPY --from=builder /root/.local /root/.local
 ENV PATH=/root/.local/bin:$PATH
 
-# App code
+# App code (env vars are injected at runtime via env_file / environment)
 COPY app/ ./app/
-COPY .env ./
 
 # Default env (override via compose)
 ENV PYTHONPATH=/app

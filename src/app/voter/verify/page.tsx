@@ -4,7 +4,6 @@
 import React, { useState, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Webcam from 'react-webcam';
-import { Header } from '@/components/layout/Header';
 
 export default function VerifyPage() {
   const router = useRouter();
@@ -38,9 +37,6 @@ export default function VerifyPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-between font-sans pb-12">
-      {/* Header Tahap 4 dari 9 */}
-      <Header currentStep={4} totalSteps={9} />
-
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 md:px-8 py-8 space-y-8">
         
         {/* Banner Penjelasan */}

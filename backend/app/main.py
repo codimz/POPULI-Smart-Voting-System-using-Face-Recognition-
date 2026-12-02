@@ -41,7 +41,7 @@ app = FastAPI(
     version=settings.APP_VERSION,
     description=(
         "Backend API Smart Campus Voting System with Biometric Facial Verification. "
-        "Kontrak lengkap: lihat api-contract.md"
+        "Kontrak lengkap: lihat docs/api-contract.md"
     ),
     lifespan=lifespan,
     docs_url="/docs" if settings.DEBUG else None,
