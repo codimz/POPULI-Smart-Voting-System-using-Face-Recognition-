@@ -1,120 +1,247 @@
 // src/app/voter/verify/page.tsx
 'use client';
 
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Webcam from 'react-webcam';
+import {
+  checkBiometricStatus,
+  requestVotingToken,
+  castVote,
+  Candidate,
+} from '@/lib/api';
+
+const MAX_ATTEMPTS = 3;
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
 export default function VerifyPage() {
   const router = useRouter();
   const webcamRef = useRef<Webcam>(null);
-  const [capturedImage, setCapturedImage] = useState<string | null>(null);
+  const [capturedFrames, setCapturedFrames] = useState<string[]>([]);
+  const [isCapturing, setIsCapturing] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
+  const [statusText, setStatusText] = useState('');
+  const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(null);
 
-  // Ambil foto dari kamera webcam
-  const capture = useCallback(() => {
-    if (webcamRef.current) {
-      const imageSrc = webcamRef.current.getScreenshot();
-      setCapturedImage(imageSrc);
+  useEffect(() => {
+    const raw = sessionStorage.getItem('populi_selected_candidate');
+    if (!raw) {
+      router.replace('/voter/ballot');
+      return;
     }
+    try {
+      setSelectedCandidate(JSON.parse(raw));
+    } catch {
+      router.replace('/voter/ballot');
+    }
+  }, [router]);
+
+  const capture = useCallback(async () => {
+    if (!webcamRef.current) return;
+    setIsCapturing(true);
+
+    const frames: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const imageSrc = webcamRef.current.getScreenshot();
+      if (imageSrc) {
+        frames.push(imageSrc);
+      }
+      if (i < 2) {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    }
+
+    setCapturedFrames(frames);
+    setIsCapturing(false);
   }, [webcamRef]);
 
-  // Ulangi foto jika kurang jelas
   const handleRetake = () => {
-    setCapturedImage(null);
+    setCapturedFrames([]);
+    setStatusText('');
   };
 
-  // Konfirmasi dan kirim data verifikasi ke halaman bukti suara (Receipt)
-  const handleConfirmVote = () => {
+  const handleFailedAttempt = (reason: string) => {
+    console.error('[POPULI VERIFY FAILED]:', reason);
+    const usedAttempts = Number(localStorage.getItem('populi_verify_attempts') || '0') + 1;
+    localStorage.setItem('populi_verify_attempts', String(usedAttempts));
+    sessionStorage.setItem('populi_last_verify_error', reason);
+
+    if (usedAttempts >= MAX_ATTEMPTS) {
+      router.push('/voter/locked');
+    } else {
+      router.push('/voter/verify-error');
+    }
+  };
+
+  const handleConfirmVerify = async () => {
+    if (capturedFrames.length === 0 || !selectedCandidate) return;
     setIsVerifying(true);
 
-    // Simulasi proses pengiriman & enkripsi suara
-    setTimeout(() => {
-      setIsVerifying(false);
+    try {
+      const token = localStorage.getItem('populi_access_token');
+      if (!token) {
+        throw new Error('Sesi login habis. Silakan login kembali.');
+      }
+
+      setStatusText('Memindai kecocokan wajah...');
+      const formData = new FormData();
+      for (let i = 0; i < capturedFrames.length; i++) {
+        const blobRes = await fetch(capturedFrames[i]);
+        const blob = await blobRes.blob();
+        formData.append('frames', blob, `frame_${i + 1}.jpg`);
+      }
+
+      const verifyResRaw = await fetch(`${API_BASE_URL}/biometric/verify`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+
+      const verifyJson = await verifyResRaw.json();
+      if (!verifyResRaw.ok || verifyJson.success === false) {
+        const errObj = verifyJson.error || {};
+        const detailList = Array.isArray(errObj.details)
+          ? errObj.details.map((d: { message?: string }) => d.message).join(', ')
+          : '';
+        throw new Error(detailList || errObj.message || verifyJson.message || 'Gagal memproses verifikasi wajah.');
+      }
+
+      const verificationId = verifyJson.data?.verification_id;
+      if (!verificationId) {
+        throw new Error('ID verifikasi tidak ditemukan dari server.');
+      }
+
+      setStatusText('Memeriksa hasil biometrik...');
+      await new Promise((r) => setTimeout(r, 800));
+      const statusRes = await checkBiometricStatus(verificationId);
+
+      if (statusRes.status === 'failed' || statusRes.status === 'rejected') {
+        handleFailedAttempt('Wajah belum dapat dikenali dengan data registrasi Anda.');
+        return;
+      }
+
+      setStatusText('Menerbitkan token surat suara...');
+      await requestVotingToken(verificationId);
+
+      setStatusText('Mengirim dan mengenkripsi suara...');
+      await castVote(selectedCandidate.candidate_id);
+
+      localStorage.removeItem('populi_verify_attempts');
+      sessionStorage.removeItem('populi_selected_candidate');
       router.push('/voter/success');
-    }, 1500);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Wajah belum dapat dikenali. Pastikan pencahayaan cukup.';
+      handleFailedAttempt(message);
+    } finally {
+      setIsVerifying(false);
+      setStatusText('');
+    }
   };
 
+  const previewImage = capturedFrames[0] || null;
+
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-between font-sans pb-12">
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 md:px-8 py-8 space-y-8">
+    <div className="min-h-[calc(100vh-4rem)] bg-[#121212] text-white flex flex-col justify-center items-center px-4 py-8 font-sans">
+      <div className="w-full max-w-5xl bg-[#18181b] border border-[#27272a] rounded-3xl p-6 md:p-10 shadow-2xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
         
-        {/* Banner Penjelasan */}
-        <div className="bg-white border border-gray-100 rounded-3xl p-6 md:p-8 shadow-sm text-center space-y-2">
-          <span className="text-[11px] font-bold tracking-wider text-blue-600 uppercase">Verifikasi Kehadiran Pemilih</span>
-          <h1 className="text-2xl md:text-3xl font-extrabold text-gray-900">
-            Pemindaian Wajah (Biometrik)
-          </h1>
-          <p className="text-xs md:text-sm text-gray-500 max-w-md mx-auto leading-relaxed">
-            Posisikan wajah Anda di dalam bingkai untuk memastikan keabsahan pemilih sebelum suara Anda disimpan.
-          </p>
+        {/* Kolom Kiri: Informasi Verifikasi Akhir */}
+        <div className="lg:col-span-5 space-y-6">
+          <div className="space-y-2">
+            <span className="inline-block px-3 py-1 rounded-full bg-[#27272a] text-[11px] font-bold tracking-wider text-emerald-400 uppercase">
+              Verifikasi Wajah
+            </span>
+            <h1 className="text-2xl md:text-3xl font-extrabold text-white leading-tight">
+              Konfirmasi identitas sebelum mengirim suara
+            </h1>
+            <p className="text-xs md:text-sm text-gray-400 leading-relaxed">
+              Posisikan wajah Anda di dalam bingkai untuk memastikan pemilih yang sama yang mengirimkan surat suara.
+            </p>
+          </div>
+
+          <div className="bg-[#09090b] border border-[#27272a] rounded-2xl p-4 space-y-2.5">
+            <p className="text-xs font-semibold text-gray-200">Panduan verifikasi:</p>
+            <ul className="space-y-2 text-xs text-gray-400">
+              <li className="flex items-start gap-2">
+                <span className="text-emerald-400 mt-0.5">✓</span>
+                <span>Hadapkan wajah lurus ke kamera dengan pencahayaan merata.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="text-emerald-400 mt-0.5">✓</span>
+                <span>Maksimal 3 kali percobaan verifikasi sebelum akun dikunci sementara.</span>
+              </li>
+            </ul>
+          </div>
+
+          <button
+            onClick={() => router.push('/voter/confirm')}
+            disabled={isVerifying || isCapturing}
+            className="text-xs text-gray-400 hover:text-white flex items-center gap-2 transition-colors disabled:opacity-50"
+          >
+            <span>←</span>
+            <span>Kembali ke konfirmasi pilihan</span>
+          </button>
         </div>
 
-        {/* Box Kamera / Tampilan Hasil Tangkapan */}
-        <div className="bg-white border border-gray-100 rounded-3xl p-6 md:p-8 shadow-xl max-w-lg mx-auto space-y-6">
-          <div className="relative w-full aspect-video bg-slate-900 rounded-2xl overflow-hidden shadow-inner flex items-center justify-center border-2 border-dashed border-blue-200">
-            {!capturedImage ? (
+        {/* Kolom Kanan: Kamera & Tombol Verifikasi */}
+        <div className="lg:col-span-7 space-y-5">
+          <div className="relative w-full aspect-[4/3] bg-[#09090b] rounded-2xl overflow-hidden border border-[#27272a] flex items-center justify-center">
+            {!previewImage ? (
               <>
                 <Webcam
                   audio={false}
                   ref={webcamRef}
                   screenshotFormat="image/jpeg"
+                  mirrored={true}
                   className="w-full h-full object-cover"
                 />
-                {/* Frame Bantuan Oval untuk Wajah */}
-                <div className="absolute inset-0 border-4 border-blue-500/40 rounded-full scale-75 pointer-events-none animate-pulse"></div>
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                  <div className="w-48 h-64 md:w-56 md:h-72 border-2 border-dashed border-emerald-400/60 rounded-[999px]" />
+                </div>
               </>
             ) : (
               <img
-                src={capturedImage}
-                alt="Wajah Terverifikasi"
+                src={previewImage}
+                alt="Pratinjau Verifikasi Wajah"
                 className="w-full h-full object-cover"
               />
             )}
           </div>
 
-          {/* Control Buttons */}
-          <div className="space-y-3">
-            {!capturedImage ? (
+          {!previewImage ? (
+            <button
+              onClick={capture}
+              disabled={isCapturing}
+              className="w-full py-3.5 bg-gray-200 hover:bg-white text-gray-950 font-semibold rounded-2xl text-sm transition-all flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
+            >
+              <span>📷</span>
+              <span>{isCapturing ? 'Mengambil 3 Frame Wajah...' : 'Ambil Foto Verifikasi'}</span>
+            </button>
+          ) : (
+            <div className="flex gap-3">
               <button
-                onClick={capture}
-                className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-2xl transition-all shadow-md shadow-blue-500/20 text-xs flex items-center justify-center gap-2"
+                onClick={handleRetake}
+                disabled={isVerifying}
+                className="flex-1 py-3.5 bg-[#27272a] hover:bg-[#3f3f46] text-gray-200 font-semibold rounded-2xl text-sm transition-all disabled:opacity-50"
               >
-                <span>📷</span>
-                <span>Ambil Foto Verifikasi</span>
+                Foto Ulang
               </button>
-            ) : (
-              <div className="flex gap-3">
-                <button
-                  onClick={handleRetake}
-                  disabled={isVerifying}
-                  className="flex-1 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-2xl text-xs transition-all"
-                >
-                  Foto Ulang
-                </button>
-                <button
-                  onClick={handleConfirmVote}
-                  disabled={isVerifying}
-                  className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-2xl text-xs transition-all shadow-md shadow-emerald-500/20 flex items-center justify-center gap-2 disabled:bg-emerald-400"
-                >
-                  <span>{isVerifying ? 'Verifikasi...' : 'Konfirmasi Suara'}</span>
-                  <span>➔</span>
-                </button>
-              </div>
-            )}
-          </div>
+              <button
+                onClick={handleConfirmVerify}
+                disabled={isVerifying}
+                className="flex-1 py-3.5 bg-gray-200 hover:bg-white text-gray-950 font-semibold rounded-2xl text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                <span>{isVerifying ? (statusText || 'Memverifikasi...') : 'Verifikasi & Kirim Suara ➔'}</span>
+              </button>
+            </div>
+          )}
 
-          <p className="text-[11px] text-gray-400 text-center flex items-center justify-center gap-1">
-            <span>🔒</span> Foto ini hanya digunakan untuk pencocokan kehadiran dan tidak dikaitkan dengan pilihan kandidat Anda.
+          <p className="text-[11px] text-gray-400 text-center flex items-center justify-center gap-1.5">
+            <span>🔒</span> Verifikasi wajah diproses terpisah dari pilihan kandidat untuk menjaga kerahasiaan suara.
           </p>
         </div>
 
-      </main>
-
-      {/* Footer */}
-      <footer className="w-full py-4 text-center text-xs text-gray-400 border-t border-gray-100">
-        © 2026 Populi — Sistem Pemilihan Umum Kampus Digital
-      </footer>
+      </div>
     </div>
   );
 }

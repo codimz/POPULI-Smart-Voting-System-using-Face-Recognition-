@@ -2,20 +2,33 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { loginVoter } from '@/lib/api';
 
 export default function LoginPage() {
   const router = useRouter();
-  const [formData, setFormData] = useState({ name: '', nim: '' });
+  const [formData, setFormData] = useState({ nim: '', password: '' });
   const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name.trim() || !formData.nim.trim()) {
-      setError('Silakan isi Nama Lengkap dan NIM Anda');
+    setError('');
+
+    if (!formData.nim.trim() || !formData.password.trim()) {
+      setError('Silakan isi NIM dan Password Anda.');
       return;
     }
-    // Lanjut ke alur verifikasi berikutnya (misal verifikasi wajah / token)
-    router.push('/voter/verify');
+
+    setIsLoading(true);
+    try {
+      await loginVoter(formData.nim.trim(), formData.password);
+      router.push('/voter/register-face');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Gagal login ke sistem.';
+      setError(message);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -63,7 +76,7 @@ export default function LoginPage() {
               <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Akses Pemilih</p>
               <h2 className="text-2xl font-bold text-white mt-1">Masuk ke ruang pemilihan</h2>
               <p className="text-xs text-gray-400 mt-1">
-                Masukkan identitas mahasiswa dan token pribadi Anda.
+                Masukkan NIM dan kata sandi akun DPT Anda.
               </p>
             </div>
 
@@ -75,27 +88,12 @@ export default function LoginPage() {
 
             <form onSubmit={handleSubmit} className="space-y-5">
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-gray-300">Nama</label>
+                <label className="text-xs font-medium text-gray-300">NIM</label>
                 <div className="relative">
                   <span className="absolute left-3.5 top-3 text-gray-400 text-sm">🪪</span>
                   <input
                     type="text"
-                    placeholder="Masukkan nama lengkap"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full pl-10 pr-4 py-2.5 bg-[#09090b] border border-[#27272a] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-gray-400 transition-colors"
-                  />
-                </div>
-                <p className="text-[11px] text-gray-400">Gunakan nama lengkap sesuai data mahasiswa.</p>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-gray-300">NIM</label>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-3 text-gray-400 text-sm">🔑</span>
-                  <input
-                    type="text"
-                    placeholder="Masukkan NIM"
+                    placeholder="Contoh: 231011900"
                     value={formData.nim}
                     onChange={(e) => setFormData({ ...formData, nim: e.target.value })}
                     className="w-full pl-10 pr-4 py-2.5 bg-[#09090b] border border-[#27272a] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-gray-400 transition-colors"
@@ -104,11 +102,27 @@ export default function LoginPage() {
                 <p className="text-[11px] text-gray-400">Gunakan NIM aktif yang terdaftar pada semester ini.</p>
               </div>
 
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-gray-300">Password</label>
+                <div className="relative">
+                  <span className="absolute left-3.5 top-3 text-gray-400 text-sm">🔑</span>
+                  <input
+                    type="password"
+                    placeholder="Masukkan password"
+                    value={formData.password}
+                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                    className="w-full pl-10 pr-4 py-2.5 bg-[#09090b] border border-[#27272a] rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-gray-400 transition-colors"
+                  />
+                </div>
+                <p className="text-[11px] text-gray-400">Demo Mahasiswa: NIM 231011900 / Pass: password</p>
+              </div>
+
               <button
                 type="submit"
-                className="w-full py-3 bg-gray-200 hover:bg-white text-gray-900 font-semibold rounded-2xl flex items-center justify-center gap-2 transition-all text-sm mt-4"
+                disabled={isLoading}
+                className="w-full py-3 bg-gray-200 hover:bg-white disabled:bg-gray-600 text-gray-900 font-semibold rounded-2xl flex items-center justify-center gap-2 transition-all text-sm mt-4"
               >
-                <span>Next</span>
+                <span>{isLoading ? 'Memverifikasi Akun...' : 'Next'}</span>
                 <span>➔</span>
               </button>
             </form>
